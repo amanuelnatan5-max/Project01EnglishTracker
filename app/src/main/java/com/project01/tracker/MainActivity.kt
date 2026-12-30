@@ -461,8 +461,18 @@ class MainActivity : FragmentActivity() {
             range.forEachIndexed { index, dayNumber ->
                 val dateNumber = index + 1
                 val status = dayProgress(dayNumber)
+                val dayDate = Calendar.getInstance().apply {
+                    set(2027, Calendar.JANUARY, 1, 12, 0, 0)
+                    add(Calendar.DAY_OF_YEAR, dayNumber - 1)
+                }
+                val markers = buildList {
+                    if (dayDate.get(Calendar.DAY_OF_WEEK) == Calendar.SUNDAY) add("W")
+                    if (dayNumber == range.last) add("M")
+                }
+                val statusMark = if (status == 2) "✓" else if (status == 1) "•" else ""
+                val markerText = (listOf(statusMark).filter { it.isNotBlank() } + markers).joinToString(" ")
                 val cell = TextView(this@MainActivity).apply {
-                    text = if (status == 2) dateNumber.toString() + "\n✓" else if (status == 1) dateNumber.toString() + "\n•" else dateNumber.toString()
+                    text = if (markerText.isNotBlank()) dateNumber.toString() + "\n" + markerText else dateNumber.toString()
                     gravity = Gravity.CENTER
                     textSize = 13f
                     typeface = android.graphics.Typeface.DEFAULT_BOLD
@@ -515,34 +525,52 @@ class MainActivity : FragmentActivity() {
     private fun renderProgress() {
         val recorded = challenges.count { isChecked(videoKey(it, "recorded")) }
         val published = challenges.count { isChecked(videoKey(it, "published")) }
+        val aiConversations = challenges.filter { it.pillar == "Real-World Communication" }
+            .count { isChecked(videoKey(it, "conversation")) }
         val completeDays = (1..365).count { day ->
             val dayItems = challenges.filter { it.day == day }
             dayItems.size == 4 && dayItems.all { isChecked(videoKey(it, "published")) }
         }
+
+        addSectionTitle("Your progress")
         card {
-            addView(label("Annual progress", 20, C_TEXT, true))
-            addSpace(8)
-            addView(label("Videos recorded", 13, C_MUTED))
-            addView(label("$recorded / 1,460", 25, C_TEXT, true))
-            addProgressBar(recorded, 1460)
-            addSpace(12)
-            addView(label("Videos published", 13, C_MUTED))
-            addView(label("$published / 1,460", 25, C_TEXT, true))
-            addProgressBar(published, 1460)
-            addSpace(12)
-            addView(label("Days with all four videos published", 13, C_MUTED))
-            addView(label("$completeDays / 365", 25, C_TEXT, true))
-            addProgressBar(completeDays, 365)
+            val grid = GridLayout(this@MainActivity).apply {
+                columnCount = 2
+                useDefaultMargins = false
+            }
+            val stats = listOf(
+                Triple(recorded.toString(), "videos recorded", C_TEXT),
+                Triple(published.toString(), "videos published", C_ACCENT),
+                Triple(aiConversations.toString(), "AI conversations", C_GREEN),
+                Triple(completeDays.toString(), "fully published days", 0xFFFFC56A.toInt())
+            )
+            stats.forEachIndexed { index, stat ->
+                val tile = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(13), dp(12), dp(10), dp(12))
+                    background = rounded(C_CARD_ALT, 15)
+                    addView(label(stat.first, 24, stat.third, true))
+                    addView(label(stat.second, 11, C_MUTED))
+                }
+                grid.addView(tile, GridLayout.LayoutParams().apply {
+                    width = 0
+                    height = dp(82)
+                    columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                    setMargins(dp(3), dp(3), dp(3), dp(3))
+                })
+            }
+            addView(grid, LinearLayout.LayoutParams(-1, -2))
         }
-        addSectionTitle("Progress by pillar")
+
+        addSectionTitle("The four pillars")
         pillars.forEach { pillar ->
             val items = challenges.filter { it.pillar == pillar }
             val done = items.count { isChecked(videoKey(it, "recorded")) }
             val posted = items.count { isChecked(videoKey(it, "published")) }
             card {
-                addView(label(pillar, 16, C_TEXT, true))
-                addView(label("Recorded: $done / 365    Published: $posted / 365", 13, C_MUTED))
-                addProgressBar(done, 365)
+                addView(label(pillar, 15, C_TEXT, true))
+                addView(label("$posted / 365 published  •  $done recorded", 12, C_MUTED))
+                addProgressBar(posted, 365)
             }
         }
     }
