@@ -1,0 +1,790 @@
+package com.project01.tracker
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+
+private data class Challenge(
+    val day: Int,
+    val pillar: String,
+    val title: String,
+    val type: String,
+    val instructions: String,
+    val material: String,
+    val durationSeconds: String,
+    val difficulty: String,
+    val aiPersona: String,
+    val aiScenario: String,
+    val myRole: String,
+    val objective: String,
+    val opening: String,
+    val steering: String,
+    val privateMinutes: String,
+    val publishableSegment: String,
+    val weeklyDay: String
+)
+
+class MainActivity : Activity() {
+    private val prefs by lazy { getSharedPreferences("project01_tracker", Context.MODE_PRIVATE) }
+    private val pillars = listOf(
+        "Fluency & Flow",
+        "Real-World Communication",
+        "Vocabulary & Grammar",
+        "Pronunciation & Accent"
+    )
+    private val routineTasks = mapOf(
+        "Minimum" to listOf(
+            "Fluency: 2-minute monologue × 3",
+            "Communication: conversation or storytelling practice",
+            "Chunks: retrieve 5 useful chunks and use them in sentences",
+            "Pronunciation: shadow a short clip",
+            "Review: identify 1 fluency, 1 pronunciation and 1 grammar issue"
+        ),
+        "Standard" to listOf(
+            "Repeated monologue or 4-3-2",
+            "Conversation or storytelling",
+            "Retrieve and use useful chunks",
+            "Grammar-to-speaking",
+            "Shadowing",
+            "Focused pronunciation practice",
+            "Rapid-response questions",
+            "Feedback and correction"
+        ),
+        "Intensive" to listOf(
+            "Fluency drills",
+            "Real conversation",
+            "Storytelling or explanation",
+            "Vocabulary and chunk retrieval",
+            "Pronunciation practice",
+            "Feedback and correction",
+            "Repeat corrected speech"
+        )
+    )
+    private val monthRanges = listOf(
+        1..31, 32..59, 60..90, 91..120, 121..151, 152..181,
+        182..212, 213..243, 244..273, 274..304, 305..334, 335..365
+    )
+    private val monthEnds = setOf(31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365)
+    private val weeklyPrompts = listOf(
+        "Tell me about yourself — 2 minutes.",
+        "Describe a difficult experience — 3 minutes.",
+        "What is the biggest problem facing young people today? — 3 minutes.",
+        "Explain how something works — 3 minutes.",
+        "Answer a random question spontaneously — 2 minutes."
+    )
+    private val monthlyTests = listOf(
+        "Five-minute spontaneous conversation.",
+        "Five-minute monologue.",
+        "Two-minute story.",
+        "Two-minute explanation.",
+        "Pronunciation benchmark using the same passage every month.",
+        "Rapid-response test: 10 questions."
+    )
+
+    private var challenges: List<Challenge> = emptyList()
+    private var selectedDay = 1
+    private var selectedMonth = 0
+    private var page = "Today"
+
+    private lateinit var root: LinearLayout
+    private lateinit var content: LinearLayout
+    private lateinit var headerSummary: TextView
+    private lateinit var navButtons: MutableMap<String, Button>
+    private var activeContainer: LinearLayout? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.statusBarColor = Color.rgb(16, 20, 27)
+        window.navigationBarColor = Color.rgb(16, 20, 27)
+        selectedDay = prefs.getInt("selected_day", 1).coerceIn(1, 365)
+        loadSavedPlan()
+        buildShell()
+        render()
+    }
+
+    private fun buildShell() {
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(C_BG)
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(12))
+        }
+        header.addView(label("PROJECT 01 ENGLISH", 12, C_MUTED, true))
+        header.addView(label("Tracker", 27, C_TEXT, true))
+        headerSummary = label("Import your 365-day plan to begin.", 13, C_MUTED)
+        header.addView(headerSummary)
+        root.addView(header)
+
+        val nav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(8), dp(4), dp(8), dp(8))
+        }
+        navButtons = mutableMapOf()
+        listOf("Today", "Days", "Progress", "Backup").forEach { name ->
+            val button = smallButton(name)
+            button.layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+                marginStart = dp(3)
+                marginEnd = dp(3)
+            }
+            button.setOnClickListener {
+                page = name
+                render()
+            }
+            navButtons[name] = button
+            nav.addView(button)
+        }
+        root.addView(nav)
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+        }
+        content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(4), dp(16), dp(28))
+        }
+        scroll.addView(content)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(root)
+    }
+
+    private fun render() {
+        content.removeAllViews()
+        navButtons.forEach { (name, button) ->
+            button.background = rounded(if (page == name) C_ACCENT_DARK else C_CARD, 12)
+            button.setTextColor(if (page == name) Color.WHITE else C_MUTED)
+        }
+        refreshHeader()
+        if (challenges.isEmpty()) {
+            renderImportRequired()
+            return
+        }
+        when (page) {
+            "Today" -> renderToday()
+            "Days" -> renderDays()
+            "Progress" -> renderProgress()
+            "Backup" -> renderBackup()
+        }
+    }
+
+    private fun refreshHeader() {
+        if (challenges.isEmpty()) {
+            headerSummary.text = "Import your 365-day plan to begin."
+            return
+        }
+        val recorded = challenges.count { isChecked(videoKey(it, "recorded")) }
+        val total = challenges.size
+        val completeDays = (1..365).count { day ->
+            val dayItems = challenges.filter { it.day == day }
+            dayItems.size == 4 && dayItems.all { isChecked(videoKey(it, "recorded")) }
+        }
+        headerSummary.text = "Day $selectedDay of 365  •  $recorded/$total videos recorded  •  $completeDays days with all 4 recorded"
+    }
+
+    private fun renderImportRequired() {
+        addSpace(18)
+        card {
+            addView(label("Your 365-day challenge plan", 20, C_TEXT, true))
+            addSpace(8)
+            addView(label("Import the CSV file generated for Project 01 English. The app will load all four daily challenges and keep your checkmarks on this device.", 14, C_MUTED))
+            addSpace(14)
+            addView(actionButton("Import challenge CSV") { chooseCsv() })
+            addSpace(8)
+            addView(label("File: Project_01_English_365_Day_Video_Plan.csv", 12, C_MUTED))
+        }
+        addSpace(12)
+        content.addView(label("No account or internet connection is needed. Your checklist progress stays on your phone.", 13, C_MUTED))
+    }
+
+    private fun renderToday() {
+        val items = challenges.filter { it.day == selectedDay }.sortedBy { pillars.indexOf(it.pillar) }
+        val first = items.firstOrNull()
+        val weekDay = first?.weeklyDay.orEmpty()
+        val completed = items.count { isChecked(videoKey(it, "recorded")) }
+        card {
+            val dayNav = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            dayNav.addView(actionButton("‹ Previous") { changeDay(-1) }, LinearLayout.LayoutParams(0, dp(42), 1f))
+            dayNav.addView(actionButton("Next ›") { changeDay(1) }, LinearLayout.LayoutParams(0, dp(42), 1f))
+            addView(dayNav, LinearLayout.LayoutParams(-1, -2))
+            addSpace(10)
+            addView(label("DAY ${selectedDay.toString().padStart(3, '0')}  /  365", 12, C_MUTED, true))
+            addView(label("$completed of 4 videos recorded", 22, C_TEXT, true))
+            addView(label("$weekDay  •  ${first?.difficulty ?: ""}", 13, C_MUTED))
+            val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 4
+                this.progress = completed
+                progressTintList = ColorStateList.valueOf(C_GREEN)
+                progressBackgroundTintList = ColorStateList.valueOf(C_LINE)
+            }
+            addView(progress, LinearLayout.LayoutParams(-1, dp(7)).apply { topMargin = dp(12) })
+        }
+
+        addSectionTitle("Daily practice routine")
+        val routine = prefs.getString(dayKey("routine"), "Standard") ?: "Standard"
+        card {
+            addView(label("Choose one routine for today", 14, C_TEXT, true))
+            addSpace(8)
+            val group = RadioGroup(this@MainActivity).apply { orientation = RadioGroup.HORIZONTAL }
+            listOf("Minimum", "Standard", "Intensive").forEach { option ->
+                val rb = RadioButton(this@MainActivity).apply {
+                    text = option
+                    textSize = 12f
+                    setTextColor(C_TEXT)
+                    buttonTintList = ColorStateList.valueOf(C_ACCENT)
+                    isChecked = option == routine
+                    setOnClickListener {
+                        prefs.edit().putString(dayKey("routine"), option).apply()
+                        render()
+                    }
+                }
+                group.addView(rb, RadioGroup.LayoutParams(0, -2, 1f))
+            }
+            addView(group)
+            addSpace(8)
+            routineTasks[routine].orEmpty().forEachIndexed { index, task ->
+                addCheckbox(task, dayKey("routine_${routine}_$index"))
+            }
+            addView(label(
+                when (routine) {
+                    "Minimum" -> "Minimum routine • approximately 20 minutes"
+                    "Intensive" -> "Intensive routine • approximately 100 minutes"
+                    else -> "Standard routine • approximately 60 minutes"
+                }, 12, C_MUTED
+            ))
+        }
+
+            ))
+        }
+
+        addSectionTitle("Today's four video challenges")
+        if (items.size != 4) {
+            card {
+                addView(label("This day does not contain exactly four challenges. Re-import the original CSV or check the plan file.", 14, C_WARNING))
+            }
+        }
+        items.forEach { challenge -> renderChallengeCard(challenge) }
+
+        if (weekDay.equals("Sunday", ignoreCase = true)) renderWeeklyReview()
+        if (selectedDay in monthEnds) renderMonthlyReview()
+    }
+
+    private fun renderChallengeCard(challenge: Challenge) {
+        card {
+            addView(label(challenge.pillar.uppercase(), 11, C_ACCENT, true))
+            addSpace(4)
+            addView(label(challenge.title, 17, C_TEXT, true))
+            addView(label("${challenge.type}  •  ${challenge.durationSeconds}s  •  ${challenge.difficulty}", 11, C_MUTED))
+            addSpace(8)
+            addView(label("CHALLENGE", 11, C_MUTED, true))
+            addView(label(challenge.instructions, 13, C_TEXT))
+            if (challenge.material.isNotBlank()) {
+                addSpace(8)
+                addView(label("SPEAKING MATERIAL", 11, C_MUTED, true))
+                addView(label(challenge.material, 13, C_TEXT))
+            }
+            if (challenge.pillar == "Real-World Communication") {
+                addSpace(10)
+                if (challenge.aiScenario.isNotBlank()) {
+                    addView(label("AI CONVERSATION", 11, C_ACCENT, true))
+                    addView(label(challenge.aiScenario, 13, C_TEXT))
+                }
+                if (challenge.aiPersona.isNotBlank()) addView(label("AI persona: ${challenge.aiPersona}", 12, C_MUTED))
+                if (challenge.myRole.isNotBlank()) addView(label("Your role: ${challenge.myRole}", 13, C_TEXT))
+                if (challenge.objective.isNotBlank()) addView(label("Objective: ${challenge.objective}", 13, C_TEXT))
+                if (challenge.opening.isNotBlank()) {
+                    addSpace(6)
+                    addView(label("SAY TO START", 11, C_MUTED, true))
+                    addView(label(challenge.opening, 14, C_TEXT))
+                    addView(actionButton("Copy opening statement") { copyText(challenge.opening) })
+                }
+                if (challenge.steering.isNotBlank()) {
+                    addSpace(6)
+                    addView(label("Conversation directions", 11, C_MUTED, true))
+                    addView(label(challenge.steering, 13, C_TEXT))
+                }
+                if (challenge.privateMinutes.isNotBlank()) addView(label("Private conversation: ${challenge.privateMinutes} minutes", 12, C_MUTED))
+                if (challenge.publishableSegment.isNotBlank()) addView(label("Video moment: ${challenge.publishableSegment}", 13, C_TEXT))
+                addSpace(8)
+                addView(actionButton("Open Nuance Labs") { openNuanceLabs() })
+            }
+            addSpace(8)
+            addCheckbox("Challenge recorded", videoKey(challenge, "recorded"))
+            addCheckbox("Video published", videoKey(challenge, "published"))
+        }
+    }
+
+    private fun renderWeeklyReview() {
+        addSectionTitle("Weekly speaking review")
+        card {
+            addView(label("Repeat the same five prompts each Sunday.", 13, C_MUTED))
+            weeklyPrompts.forEachIndexed { index, prompt ->
+                addCheckbox(prompt, "weekly_${selectedDay}_$index")
+            }
+            addSpace(6)
+            addView(label("Review fluency, accuracy, vocabulary and pronunciation privately.", 12, C_MUTED))
+            addCheckbox("Weekly review completed", "weekly_${selectedDay}_complete")
+        }
+    }
+
+    private fun renderMonthlyReview() {
+        val monthNumber = monthRanges.indexOfFirst { selectedDay in it } + 1
+        addSectionTitle("Month $monthNumber transformation review")
+        card {
+            addView(label("Complete the six-part monthly assessment from your Master Guide.", 13, C_MUTED))
+            monthlyTests.forEachIndexed { index, task ->
+                addCheckbox(task, "monthly_${monthNumber}_$index")
+            }
+            addCheckbox("Monthly assessment completed", "monthly_${monthNumber}_complete")
+        }
+    }
+
+    private fun renderDays() {
+        card {
+            addView(label("365-day calendar", 20, C_TEXT, true))
+            addView(label("Choose a day to open its individual checklist.", 13, C_MUTED))
+            addSpace(8)
+            row {
+                addView(actionButton("‹ Month") { selectedMonth = (selectedMonth - 1).coerceAtLeast(0); render() }, LinearLayout.LayoutParams(0, dp(42), 1f))
+                addView(label("MONTH ${selectedMonth + 1}", 13, C_TEXT, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, dp(42), 1f))
+                addView(actionButton("Month ›") { selectedMonth = (selectedMonth + 1).coerceAtMost(11); render() }, LinearLayout.LayoutParams(0, dp(42), 1f))
+            }
+        }
+        val range = monthRanges[selectedMonth]
+        range.forEach { day ->
+            val dayChallenges = challenges.filter { it.day == day }
+            val recorded = dayChallenges.count { isChecked(videoKey(it, "recorded")) }
+            val published = dayChallenges.count { isChecked(videoKey(it, "published")) }
+            val button = Button(this).apply {
+                text = "Day ${day.toString().padStart(3, '0')}     $recorded/4 recorded   •   $published/4 published"
+                textSize = 13f
+                setTextColor(if (day == selectedDay) Color.WHITE else C_TEXT)
+                isAllCaps = false
+                background = rounded(if (day == selectedDay) C_ACCENT_DARK else C_CARD, 12)
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), 0, dp(14), 0)
+                setOnClickListener {
+                    selectedDay = day
+                    prefs.edit().putInt("selected_day", selectedDay).apply()
+                    page = "Today"
+                    render()
+                }
+            }
+            content.addView(button, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(6) })
+        }
+    }
+
+    private fun renderProgress() {
+        val recorded = challenges.count { isChecked(videoKey(it, "recorded")) }
+        val published = challenges.count { isChecked(videoKey(it, "published")) }
+        val completeDays = (1..365).count { day ->
+            val dayItems = challenges.filter { it.day == day }
+            dayItems.size == 4 && dayItems.all { isChecked(videoKey(it, "recorded")) }
+        }
+        card {
+            addView(label("Annual progress", 20, C_TEXT, true))
+            addSpace(8)
+            addView(label("Videos recorded", 13, C_MUTED))
+            addView(label("$recorded / 1,460", 25, C_TEXT, true))
+            addProgressBar(recorded, 1460)
+            addSpace(12)
+            addView(label("Videos published", 13, C_MUTED))
+            addView(label("$published / 1,460", 25, C_TEXT, true))
+            addProgressBar(published, 1460)
+            addSpace(12)
+            addView(label("Days with all four challenges recorded", 13, C_MUTED))
+            addView(label("$completeDays / 365", 25, C_TEXT, true))
+            addProgressBar(completeDays, 365)
+        }
+        addSectionTitle("Progress by pillar")
+        pillars.forEach { pillar ->
+            val items = challenges.filter { it.pillar == pillar }
+            val done = items.count { isChecked(videoKey(it, "recorded")) }
+            val posted = items.count { isChecked(videoKey(it, "published")) }
+            card {
+                addView(label(pillar, 16, C_TEXT, true))
+                addView(label("Recorded: $done / 365    Published: $posted / 365", 13, C_MUTED))
+                addProgressBar(done, 365)
+            }
+        }
+        addSectionTitle("Practice routine")
+        val routineDone = (1..365).count { day ->
+            val r = prefs.getString("d_${day}_routine", "Standard") ?: "Standard"
+            val tasks = routineTasks[r].orEmpty()
+            tasks.isNotEmpty() && tasks.indices.all { isChecked("d_${day}_routine_${r}_$it") }
+        }
+        card {
+            addView(label("Days with selected routine completed", 14, C_MUTED))
+            addView(label("$routineDone / 365", 24, C_TEXT, true))
+            addProgressBar(routineDone, 365)
+        }
+    }
+
+    private fun renderBackup() {
+        card {
+            addView(label("Backup & restore", 20, C_TEXT, true))
+            addView(label("Your checkmarks and selected day are saved on this device. Export a backup before changing phones or clearing app data.", 13, C_MUTED))
+            addSpace(12)
+            addView(actionButton("Export progress backup") { exportBackup() })
+            addSpace(8)
+            addView(actionButton("Restore progress backup") { restoreBackup() })
+            addSpace(8)
+            addView(actionButton("Import or replace challenge CSV") { chooseCsv() })
+        }
+        card {
+            addView(label("About this tracker", 17, C_TEXT, true))
+            addView(label("Project 01 English • 365 days • Four speaking pillars • Local storage only", 13, C_MUTED))
+            addView(label("The challenge plan is imported separately from the progress backup.", 12, C_MUTED))
+        }
+    }
+
+    private fun addProgressBar(value: Int, maxValue: Int) {
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = maxValue.coerceAtLeast(1)
+            progress = value.coerceIn(0, max)
+            progressTintList = ColorStateList.valueOf(C_GREEN)
+            progressBackgroundTintList = ColorStateList.valueOf(C_LINE)
+        }
+        (activeContainer ?: content).addView(bar, LinearLayout.LayoutParams(-1, dp(7)).apply { topMargin = dp(8) })
+    }
+
+    private fun changeDay(amount: Int) {
+        selectedDay = (selectedDay + amount).coerceIn(1, 365)
+        prefs.edit().putInt("selected_day", selectedDay).apply()
+        render()
+    }
+
+    private fun chooseCsv() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_TITLE, "Project_01_English_365_Day_Video_Plan.csv")
+        }
+        startActivityForResult(intent, REQUEST_CSV)
+    }
+
+    private fun exportBackup() {
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+            putExtra(Intent.EXTRA_TITLE, "Project01EnglishTrackerBackup.json")
+        }
+        startActivityForResult(intent, REQUEST_EXPORT)
+    }
+
+    private fun restoreBackup() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+        }
+        startActivityForResult(intent, REQUEST_RESTORE)
+    }
+
+    @Deprecated("Uses the platform document picker for broad Android compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        try {
+            when (requestCode) {
+                REQUEST_CSV -> importCsv(uri)
+                REQUEST_EXPORT -> writeBackup(uri)
+                REQUEST_RESTORE -> readBackup(uri)
+            }
+        } catch (e: Exception) {
+            Toast.makeText(this, "Could not complete: ${e.message ?: "unknown error"}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun importCsv(uri: Uri) {
+        val csv = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+            ?: throw IOException("Could not read the selected file")
+        val parsed = parseChallenges(csv)
+        validatePlan(parsed)
+        File(filesDir, PLAN_FILE).writeText(csv, Charsets.UTF_8)
+        challenges = parsed
+        selectedDay = prefs.getInt("selected_day", 1).coerceIn(1, 365)
+        page = "Today"
+        render()
+        Toast.makeText(this, "Loaded ${parsed.size} challenges for 365 days.", Toast.LENGTH_LONG).show()
+    }
+
+    private fun loadSavedPlan() {
+        val file = File(filesDir, PLAN_FILE)
+        if (!file.exists()) return
+        try {
+            val parsed = parseChallenges(file.readText(Charsets.UTF_8))
+            validatePlan(parsed)
+            challenges = parsed
+        } catch (_: Exception) {
+            challenges = emptyList()
+        }
+    }
+
+    private fun parseChallenges(csv: String): List<Challenge> {
+        val rows = parseCsvRows(csv)
+        if (rows.size < 2) throw IOException("The CSV is empty")
+        val headers = rows.first().mapIndexed { index, value ->
+            (if (index == 0) value.removePrefix("\uFEFF") else value).trim() to index
+        }.toMap()
+        fun value(row: List<String>, name: String): String = headers[name]?.let { row.getOrNull(it).orEmpty() }.orEmpty()
+        return rows.drop(1).filter { row -> row.any { it.isNotBlank() } }.map { row ->
+            Challenge(
+                day = value(row, "day_number").toIntOrNull() ?: 0,
+                pillar = value(row, "pillar"),
+                title = value(row, "video_title"),
+                type = value(row, "challenge_type"),
+                instructions = value(row, "challenge_instructions"),
+                material = value(row, "speaking_material"),
+                durationSeconds = value(row, "recording_duration_seconds"),
+                difficulty = value(row, "difficulty_stage"),
+                aiPersona = value(row, "ai_persona"),
+                aiScenario = value(row, "ai_scenario"),
+                myRole = value(row, "my_role"),
+                objective = value(row, "conversation_objective"),
+                opening = value(row, "spoken_opening_statement"),
+                steering = value(row, "conversation_steering"),
+                privateMinutes = value(row, "private_conversation_minutes"),
+                publishableSegment = value(row, "publishable_segment"),
+                weeklyDay = value(row, "weekly_cycle_day")
+            )
+        }
+    }
+
+    private fun parseCsvRows(text: String): List<List<String>> {
+        val rows = mutableListOf<List<String>>()
+        var row = mutableListOf<String>()
+        val field = StringBuilder()
+        var quoted = false
+        var i = 0
+        while (i < text.length) {
+            val ch = text[i]
+            when {
+                ch == '"' && quoted && i + 1 < text.length && text[i + 1] == '"' -> {
+                    field.append('"')
+                    i++
+                }
+                ch == '"' -> quoted = !quoted
+                ch == ',' && !quoted -> {
+                    row.add(field.toString())
+                    field.setLength(0)
+                }
+                (ch == '\n' || ch == '\r') && !quoted -> {
+                    if (ch == '\r' && i + 1 < text.length && text[i + 1] == '\n') i++
+                    row.add(field.toString())
+                    field.setLength(0)
+                    if (row.any { it.isNotBlank() }) rows.add(row)
+                    row = mutableListOf()
+                }
+                else -> field.append(ch)
+            }
+            i++
+        }
+        if (field.isNotEmpty() || row.isNotEmpty()) {
+            row.add(field.toString())
+            if (row.any { it.isNotBlank() }) rows.add(row)
+        }
+        return rows
+    }
+
+    private fun validatePlan(items: List<Challenge>) {
+        if (items.size != 1460) throw IOException("Expected 1,460 rows; found ${items.size}")
+        if (items.any { it.day !in 1..365 || it.pillar !in pillars }) throw IOException("The CSV contains an invalid day or pillar")
+        for (day in 1..365) {
+            val dayItems = items.filter { it.day == day }
+            if (dayItems.size != 4 || dayItems.map { it.pillar }.toSet() != pillars.toSet()) {
+                throw IOException("Day $day must contain exactly one challenge for each pillar")
+            }
+        }
+        val aiItems = items.filter { it.pillar == "Real-World Communication" }
+        if (aiItems.size != 365 || aiItems.any { it.aiScenario.isBlank() || it.opening.isBlank() }) {
+            throw IOException("The CSV must contain 365 complete AI conversation challenges")
+        }
+    }
+
+    private fun writeBackup(uri: Uri) {
+        val state = JSONObject()
+        prefs.all.forEach { (key, value) ->
+            when (value) {
+                is Boolean, is String, is Int, is Long, is Float -> state.put(key, value)
+            }
+        }
+        val backup = JSONObject().put("app", "Project01EnglishTracker").put("version", 1).put("state", state)
+        contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(backup.toString(2)) }
+            ?: throw IOException("Could not write backup")
+        Toast.makeText(this, "Progress backup exported.", Toast.LENGTH_LONG).show()
+    }
+
+    private fun readBackup(uri: Uri) {
+        val text = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+            ?: throw IOException("Could not read backup")
+        val backup = JSONObject(text)
+        if (backup.optString("app") != "Project01EnglishTracker") throw IOException("This is not a Project 01 Tracker backup")
+        val state = backup.getJSONObject("state")
+        val editor = prefs.edit().clear()
+        val keys = state.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            when (val value = state.get(key)) {
+                is Boolean -> editor.putBoolean(key, value)
+                is String -> editor.putString(key, value)
+                is Int -> editor.putInt(key, value)
+                is Long -> editor.putLong(key, value)
+                is Number -> editor.putFloat(key, value.toFloat())
+            }
+        }
+        editor.apply()
+        selectedDay = prefs.getInt("selected_day", 1).coerceIn(1, 365)
+        render()
+        Toast.makeText(this, "Progress restored. Re-import the CSV if needed.", Toast.LENGTH_LONG).show()
+    }
+
+    private fun addSectionTitle(text: String) {
+        content.addView(label(text, 18, C_TEXT, true).apply {
+            setPadding(dp(2), dp(16), dp(2), dp(8))
+        })
+    }
+
+    private fun card(build: LinearLayout.() -> Unit) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            background = rounded(C_CARD, 16)
+        }
+        val previous = activeContainer
+        activeContainer = box
+        box.build()
+        activeContainer = previous
+        content.addView(box, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+    }
+
+    private fun row(build: LinearLayout.() -> Unit) {
+        val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        line.build()
+        (activeContainer ?: content).addView(line, LinearLayout.LayoutParams(-1, -2))
+    }
+
+    private fun addCheckbox(text: String, key: String) {
+        val box = CheckBox(this).apply {
+            this.text = text
+            textSize = 13f
+            setTextColor(C_TEXT)
+            buttonTintList = ColorStateList.valueOf(C_ACCENT)
+            isChecked = isChecked(key)
+            setPadding(0, dp(2), 0, dp(2))
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean(key, checked).apply()
+                refreshHeader()
+            }
+        }
+        (activeContainer ?: content).addView(box, LinearLayout.LayoutParams(-1, -2))
+    }
+
+    private fun label(text: String, size: Int, color: Int, bold: Boolean = false): TextView = TextView(this).apply {
+        this.text = text
+        textSize = size.toFloat()
+        setTextColor(color)
+        if (bold) setTypeface(typeface, Typeface.BOLD)
+        setLineSpacing(dp(2).toFloat(), 1f)
+    }
+
+    private fun smallButton(text: String): Button = Button(this).apply {
+        this.text = text
+        textSize = 11f
+        isAllCaps = false
+        setTextColor(C_TEXT)
+        background = rounded(C_CARD, 12)
+        minHeight = 0
+        minimumHeight = 0
+        setPadding(dp(4), 0, dp(4), 0)
+    }
+
+    private fun actionButton(text: String, action: () -> Unit): Button = Button(this).apply {
+        this.text = text
+        textSize = 13f
+        isAllCaps = false
+        setTextColor(Color.WHITE)
+        background = rounded(C_ACCENT_DARK, 12)
+        minHeight = dp(44)
+        minimumHeight = dp(44)
+        setOnClickListener { action() }
+    }
+
+    private fun rounded(color: Int, radius: Int): GradientDrawable = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radius).toFloat()
+    }
+
+    private fun addSpace(height: Int) {
+        (activeContainer ?: content).addView(View(this), LinearLayout.LayoutParams(1, dp(height)))
+    }
+
+    private fun dayKey(suffix: String) = "d_${selectedDay}_$suffix"
+
+    private fun videoKey(challenge: Challenge, suffix: String): String {
+        val index = pillars.indexOf(challenge.pillar).coerceAtLeast(0)
+        return "d_${challenge.day}_video_${index}_$suffix"
+    }
+
+    private fun isChecked(key: String) = prefs.getBoolean(key, false)
+
+    private fun copyText(text: String) {
+        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("Project 01 challenge", text))
+        Toast.makeText(this, "Copied.", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun openNuanceLabs() {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://app.nuancelabs.ai/try")))
+        } catch (_: Exception) {
+            Toast.makeText(this, "Could not open the browser.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    companion object {
+        private const val REQUEST_CSV = 1001
+        private const val REQUEST_EXPORT = 1002
+        private const val REQUEST_RESTORE = 1003
+        private const val PLAN_FILE = "challenge-plan.csv"
+
+        private const val C_BG = 0xFF10141B.toInt()
+        private const val C_CARD = 0xFF1B2330.toInt()
+        private const val C_LINE = 0xFF344154.toInt()
+        private const val C_TEXT = 0xFFF0F3F8.toInt()
+        private const val C_MUTED = 0xFFA4AFBF.toInt()
+        private const val C_ACCENT = 0xFF83ADFF.toInt()
+        private const val C_ACCENT_DARK = 0xFF31558C.toInt()
+        private const val C_GREEN = 0xFF55C99A.toInt()
+        private const val C_WARNING = 0xFFFFC56A.toInt()
+    }
+}
