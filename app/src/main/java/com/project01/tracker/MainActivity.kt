@@ -31,6 +31,7 @@ import android.widget.Toast
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
@@ -58,7 +59,7 @@ private data class Challenge(
     val weeklyDay: String
 )
 
-class MainActivity : Activity() {
+class MainActivity : FragmentActivity() {
     private val prefs by lazy { getSharedPreferences("project01_tracker", Context.MODE_PRIVATE) }
     private val pillars = listOf(
         "Fluency & Flow",
@@ -325,7 +326,7 @@ class MainActivity : Activity() {
             val dayItems = challenges.filter { it.day == day }
             dayItems.size == 4 && dayItems.all { isChecked(videoKey(it, "published")) }
         }
-        headerSummary.text = "Day $selectedDay of 365  •  $recorded/$total videos recorded  •  $completeDays days with all 4 recorded"
+        headerSummary.text = "Day $selectedDay of 365  •  $recorded/$total recorded  •  $completeDays days fully published"
     }
 
     private fun renderImportRequired() {
@@ -426,7 +427,8 @@ class MainActivity : Activity() {
                 addCheckbox("AI conversation completed", videoKey(challenge, "conversation"))
             }
             addSpace(8)
-            addCheckbox("Challenge recorded", videoKey(challenge, "recorded"))
+            addCheckbox("Challenge completed", videoKey(challenge, "completed"))
+            addCheckbox("Video recorded", videoKey(challenge, "recorded"))
             addCheckbox("Video published", videoKey(challenge, "published"))
         }
     }
@@ -528,12 +530,25 @@ class MainActivity : Activity() {
         content.addView(months, LinearLayout.LayoutParams(-1, -2))
     }
 
+
+    private fun dayProgress(day: Int): Int {
+        val items = challenges.filter { it.day == day }
+        if (items.isEmpty()) return 0
+        val published = items.count { isChecked(videoKey(it, "published")) }
+        val recorded = items.count { isChecked(videoKey(it, "recorded")) }
+        return when {
+            items.size == 4 && published == 4 -> 2
+            recorded > 0 || published > 0 -> 1
+            else -> 0
+        }
+    }
+
     private fun renderProgress() {
         val recorded = challenges.count { isChecked(videoKey(it, "recorded")) }
         val published = challenges.count { isChecked(videoKey(it, "published")) }
         val completeDays = (1..365).count { day ->
             val dayItems = challenges.filter { it.day == day }
-            dayItems.size == 4 && dayItems.all { isChecked(videoKey(it, "recorded")) }
+            dayItems.size == 4 && dayItems.all { isChecked(videoKey(it, "published")) }
         }
         card {
             addView(label("Annual progress", 20, C_TEXT, true))
@@ -903,12 +918,12 @@ class MainActivity : Activity() {
         setPadding(dp(4), 0, dp(4), 0)
     }
 
-    private fun actionButton(text: String, action: () -> Unit): Button = Button(this).apply {
+    private fun actionButton(text: String, selected: Boolean = false, action: () -> Unit): Button = Button(this).apply {
         this.text = text
         textSize = 13f
         isAllCaps = false
         setTextColor(Color.WHITE)
-        background = rounded(C_ACCENT_DARK, 12)
+        background = rounded(if (selected) C_ACCENT_DARK else C_CARD, 12)
         minHeight = dp(44)
         minimumHeight = dp(44)
         setOnClickListener { action() }
@@ -963,5 +978,10 @@ class MainActivity : Activity() {
         private const val C_ACCENT_DARK = 0xFF31558C.toInt()
         private const val C_GREEN = 0xFF55C99A.toInt()
         private const val C_WARNING = 0xFFFFC56A.toInt()
+        private const val C_NAV = 0xFF141D30.toInt()
+        private const val C_NAV_ACTIVE = 0xFF26365D.toInt()
+        private const val C_CARD_ALT = 0xFF202B40.toInt()
+        private const val C_DONE = 0xFF183D38.toInt()
+        private const val C_PARTIAL = 0xFF403A29.toInt()
     }
 }
