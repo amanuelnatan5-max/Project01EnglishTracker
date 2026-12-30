@@ -323,7 +323,7 @@ class MainActivity : Activity() {
         val total = challenges.size
         val completeDays = (1..365).count { day ->
             val dayItems = challenges.filter { it.day == day }
-            dayItems.size == 4 && dayItems.all { isChecked(videoKey(it, "recorded")) }
+            dayItems.size == 4 && dayItems.all { isChecked(videoKey(it, "published")) }
         }
         headerSummary.text = "Day $selectedDay of 365  •  $recorded/$total videos recorded  •  $completeDays days with all 4 recorded"
     }
@@ -346,34 +346,43 @@ class MainActivity : Activity() {
     private fun renderToday() {
         val items = challenges.filter { it.day == selectedDay }.sortedBy { pillars.indexOf(it.pillar) }
         val first = items.firstOrNull()
-        val weekDay = first?.weeklyDay.orEmpty()
-        val completed = items.count { isChecked(videoKey(it, "recorded")) }
+        val recorded = items.count { isChecked(videoKey(it, "recorded")) }
+        val published = items.count { isChecked(videoKey(it, "published")) }
+        val date = Calendar.getInstance().apply {
+            set(2027, Calendar.JANUARY, 1, 12, 0, 0)
+            add(Calendar.DAY_OF_YEAR, selectedDay - 1)
+        }
+        val dateLabel = SimpleDateFormat("EEEE d MMMM", Locale.ENGLISH).format(date.time)
+        addSectionTitle(dateLabel)
         card {
-            val dayNav = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            dayNav.addView(actionButton("‹ Previous") { changeDay(-1) }, LinearLayout.LayoutParams(0, dp(42), 1f))
-            dayNav.addView(actionButton("Next ›") { changeDay(1) }, LinearLayout.LayoutParams(0, dp(42), 1f))
-            addView(dayNav, LinearLayout.LayoutParams(-1, -2))
-            addSpace(10)
-            addView(label("DAY ${selectedDay.toString().padStart(3, '0')}  /  365", 12, C_MUTED, true))
-            addView(label("$completed of 4 videos recorded", 22, C_TEXT, true))
-            addView(label("$weekDay  •  ${first?.difficulty ?: ""}", 13, C_MUTED))
+            val dayNav = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            dayNav.addView(actionButton("‹") { changeDay(-1) }, LinearLayout.LayoutParams(dp(48), dp(42)))
+            dayNav.addView(label("DAY " + selectedDay.toString().padStart(3, '0') + " / 365", 12, C_MUTED, true).apply {
+                gravity = Gravity.CENTER
+            }, LinearLayout.LayoutParams(0, dp(42), 1f))
+            dayNav.addView(actionButton("›") { changeDay(1) }, LinearLayout.LayoutParams(dp(48), dp(42)))
+            addView(dayNav)
+            addSpace(9)
+            addView(label(published.toString() + " of 4 videos published", 21, C_TEXT, true))
+            addView(label(recorded.toString() + " of 4 videos recorded", 12, C_MUTED))
             val progress = ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal).apply {
                 max = 4
-                this.progress = completed
-                progressTintList = ColorStateList.valueOf(C_GREEN)
+                this.progress = published
+                progressTintList = ColorStateList.valueOf(C_ACCENT)
                 progressBackgroundTintList = ColorStateList.valueOf(C_LINE)
             }
-            addView(progress, LinearLayout.LayoutParams(-1, dp(7)).apply { topMargin = dp(12) })
+            addView(progress, LinearLayout.LayoutParams(-1, dp(7)).apply { topMargin = dp(10) })
         }
-
         addSectionTitle("Today's four video challenges")
         if (items.size != 4) {
             card {
-                addView(label("This day does not contain exactly four challenges. Re-import the original CSV or check the plan file.", 14, C_WARNING))
+                addView(label("This day does not contain exactly four challenges. Re-import the original CSV.", 14, C_WARNING))
             }
         }
         items.forEach { challenge -> renderChallengeCard(challenge) }
-
     }
 
     private fun renderChallengeCard(challenge: Challenge) {
@@ -537,7 +546,7 @@ class MainActivity : Activity() {
             addView(label("$published / 1,460", 25, C_TEXT, true))
             addProgressBar(published, 1460)
             addSpace(12)
-            addView(label("Days with all four challenges recorded", 13, C_MUTED))
+            addView(label("Days with all four videos published", 13, C_MUTED))
             addView(label("$completeDays / 365", 25, C_TEXT, true))
             addProgressBar(completeDays, 365)
         }
@@ -604,18 +613,31 @@ class MainActivity : Activity() {
 
     private fun renderBackup() {
         card {
-            addView(label("Backup & restore", 20, C_TEXT, true))
-            addView(label("Your checkmarks and selected day are saved on this device. Export a backup before changing phones or clearing app data.", 13, C_MUTED))
-            addSpace(12)
-            addView(actionButton("Export progress backup") { exportBackup() })
-            addSpace(8)
-            addView(actionButton("Restore progress backup") { restoreBackup() })
-            addSpace(8)
+            addView(label("Challenge plan", 20, C_TEXT, true))
+            addView(label(if (challenges.size == 1460) "365-day plan loaded • 1,460 video challenges" else "No challenge plan loaded", 13, C_MUTED))
+            addSpace(10)
             addView(actionButton("Import or replace challenge CSV") { chooseCsv() })
         }
         card {
+            addView(label("App lock", 18, C_TEXT, true))
+            addView(label("Fingerprint is used first when enrolled. Android falls back to your phone's screen lock. Set the phone lock type to Pattern for pattern fallback.", 12, C_MUTED))
+            addSpace(8)
+            addView(actionButton("Open phone lock settings") {
+                try { startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
+                catch (_: Exception) { Toast.makeText(this, "Open Settings → Lock screen → Screen lock type.", Toast.LENGTH_LONG).show() }
+            })
+        }
+        card {
+            addView(label("Backup & restore", 20, C_TEXT, true))
+            addView(label("Your daily checkmarks and selected day are saved on this device. Export a backup before changing phones or clearing app data.", 13, C_MUTED))
+            addSpace(12)
+            addView(actionButton("Export progress backup (JSON)") { exportBackup() })
+            addSpace(8)
+            addView(actionButton("Restore progress backup") { restoreBackup() })
+        }
+        card {
             addView(label("About this tracker", 17, C_TEXT, true))
-            addView(label("Project 01 English • 365 days • Four speaking pillars • Local storage only", 13, C_MUTED))
+            addView(label("Project 01 English • 365 days • Four daily video pillars • Local storage only", 13, C_MUTED))
             addView(label("The challenge plan is imported separately from the progress backup.", 12, C_MUTED))
         }
     }
