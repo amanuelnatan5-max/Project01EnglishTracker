@@ -1,8 +1,6 @@
 package com.project01.tracker
 
-import android.app.Activity
 import android.app.KeyguardManager
-import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -19,12 +17,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.CheckBox
-import android.widget.EditText
 import android.widget.GridLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
-import android.widget.RadioButton
-import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -71,7 +66,6 @@ class MainActivity : FragmentActivity() {
         1..31, 32..59, 60..90, 91..120, 121..151, 152..181,
         182..212, 213..243, 244..273, 274..304, 305..334, 335..365
     )
-    private val monthEnds = setOf(31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365)
     private val weeklyPrompts = listOf(
         "Tell me about yourself — 2 minutes.",
         "Describe a difficult experience — 3 minutes.",
@@ -202,7 +196,7 @@ class MainActivity : FragmentActivity() {
         })
         screen.addView(actionButton("Open phone security settings") {
             try { startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
-            catch (_: Exception) { Toast.makeText(this, "Open Settings → Lock screen → Screen lock type.", Toast.LENGTH_LONG).show() }
+            catch (_: Exception) { Toast.makeText(this@MainActivity, "Open Settings → Lock screen → Screen lock type.", Toast.LENGTH_LONG).show() }
         })
         screen.addView(actionButton("I set a lock — try again") { showAppLock() })
         setContentView(screen)
@@ -433,31 +427,6 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    private fun renderWeeklyReview() {
-        addSectionTitle("Weekly speaking review")
-        card {
-            addView(label("Repeat the same five prompts each Sunday.", 13, C_MUTED))
-            weeklyPrompts.forEachIndexed { index, prompt ->
-                addCheckbox(prompt, "weekly_${selectedDay}_$index")
-            }
-            addSpace(6)
-            addView(label("Review fluency, accuracy, vocabulary and pronunciation privately.", 12, C_MUTED))
-            addCheckbox("Weekly review completed", "weekly_${selectedDay}_complete")
-        }
-    }
-
-    private fun renderMonthlyReview() {
-        val monthNumber = monthRanges.indexOfFirst { selectedDay in it } + 1
-        addSectionTitle("Month $monthNumber transformation review")
-        card {
-            addView(label("Complete the six-part monthly assessment from your Master Guide.", 13, C_MUTED))
-            monthlyTests.forEachIndexed { index, task ->
-                addCheckbox(task, "monthly_${monthNumber}_$index")
-            }
-            addCheckbox("Monthly assessment completed", "monthly_${monthNumber}_complete")
-        }
-    }
-
     private fun renderDays() {
         if (challenges.isEmpty()) { renderImportRequired(); return }
         val monthNames = listOf("January", "February", "March", "April", "May", "June",
@@ -578,6 +547,8 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    private fun weeklyReviewDay(week: Int): Int = (3 + (week - 1) * 7).coerceAtMost(365)
+
     private fun renderTests() {
         addSectionTitle("Private speaking tests")
         card {
@@ -600,11 +571,18 @@ class MainActivity : FragmentActivity() {
                         LinearLayout.LayoutParams(dp(48), dp(42)))
                 }
                 addSpace(8)
+                val checkpointDay = weeklyReviewDay(selectedWeek)
+                val checkpointDate = Calendar.getInstance().apply {
+                    set(2027, Calendar.JANUARY, 1, 12, 0, 0)
+                    add(Calendar.DAY_OF_YEAR, checkpointDay - 1)
+                }
+                val checkpointLabel = SimpleDateFormat("EEE d MMM", Locale.ENGLISH).format(checkpointDate.time)
+                addView(label(checkpointLabel + "  •  Day " + checkpointDay, 12, C_MUTED))
                 weeklyPrompts.forEachIndexed { index, prompt ->
-                    addCheckbox(prompt, "weekly_" + (selectedWeek * 7) + "_" + index)
+                    addCheckbox(prompt, "weekly_" + checkpointDay + "_" + index)
                 }
                 addSpace(8)
-                addCheckbox("Weekly assessment completed", "weekly_" + (selectedWeek * 7) + "_complete")
+                addCheckbox("Weekly assessment completed", "weekly_" + checkpointDay + "_complete")
             }
         } else {
             card {
@@ -828,7 +806,12 @@ class MainActivity : FragmentActivity() {
                 is Boolean, is String, is Int, is Long, is Float -> state.put(key, value)
             }
         }
-        val backup = JSONObject().put("app", "Project01EnglishTracker").put("version", 1).put("state", state)
+        val savedPlan = File(filesDir, PLAN_FILE)
+        val backup = JSONObject()
+            .put("app", "Project01EnglishTracker")
+            .put("version", 2)
+            .put("state", state)
+            .put("planCsv", if (savedPlan.exists()) savedPlan.readText(Charsets.UTF_8) else "")
         contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(backup.toString(2)) }
             ?: throw IOException("Could not write backup")
         Toast.makeText(this, "Progress backup exported.", Toast.LENGTH_LONG).show()
@@ -839,6 +822,13 @@ class MainActivity : FragmentActivity() {
             ?: throw IOException("Could not read backup")
         val backup = JSONObject(text)
         if (backup.optString("app") != "Project01EnglishTracker") throw IOException("This is not a Project 01 Tracker backup")
+        val restoredPlan = backup.optString("planCsv", "")
+        if (restoredPlan.isNotBlank()) {
+            val parsedPlan = parseChallenges(restoredPlan)
+            validatePlan(parsedPlan)
+            File(filesDir, PLAN_FILE).writeText(restoredPlan, Charsets.UTF_8)
+            challenges = parsedPlan
+        }
         val state = backup.getJSONObject("state")
         val editor = prefs.edit().clear()
         val keys = state.keys()
