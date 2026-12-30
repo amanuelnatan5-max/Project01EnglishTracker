@@ -645,7 +645,7 @@ class MainActivity : FragmentActivity() {
             addSpace(8)
             addView(actionButton("Open phone lock settings") {
                 try { startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
-                catch (_: Exception) { Toast.makeText(this, "Open Settings → Lock screen → Screen lock type.", Toast.LENGTH_LONG).show() }
+                catch (_: Exception) { Toast.makeText(this@MainActivity, "Open Settings → Lock screen → Screen lock type.", Toast.LENGTH_LONG).show() }
             })
         }
         card {
