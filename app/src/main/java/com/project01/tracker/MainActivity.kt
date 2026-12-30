@@ -241,8 +241,8 @@ class MainActivity : FragmentActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(11), 0, 0, 0)
         }
-        titleBox.addView(label("P1 SPEAKING TRACKER", 10, C_MUTED, true))
-        titleBox.addView(label("Project 01 English", 18, C_TEXT, true))
+        titleBox.addView(label("PROGRESS TRACKER", 12, C_MUTED, true))
+        titleBox.addView(label("Speaking Tracker", 21, C_TEXT, true))
         header.addView(titleBox, LinearLayout.LayoutParams(0, -2, 1f))
         headerSummary = label("365 days • Four pillars", 10, C_MUTED)
         header.addView(headerSummary)
@@ -270,7 +270,7 @@ class MainActivity : FragmentActivity() {
         navItems.forEach { (name, glyph) ->
             val button = Button(this).apply {
                 text = glyph + "\n" + name
-                textSize = 10f
+                textSize = 12f
                 isAllCaps = false
                 setTextColor(if (page == name) C_ACCENT else C_MUTED)
                 background = if (page == name) rounded(C_NAV_ACTIVE, 15) else rounded(C_NAV, 15)
@@ -311,119 +311,97 @@ class MainActivity : FragmentActivity() {
 
     private fun refreshHeader() {
         if (challenges.isEmpty()) {
-            headerSummary.text = "Import your 365-day plan to begin."
+            headerSummary.text = "365-day checklist"
             return
         }
-        val recorded = challenges.count { isChecked(videoKey(it, "recorded")) }
-        val total = challenges.size
-        val completeDays = (1..365).count { day ->
-            val dayItems = challenges.filter { it.day == day }
-            dayItems.size == 4 && dayItems.all { isChecked(videoKey(it, "published")) }
-        }
-        headerSummary.text = "Day $selectedDay of 365  •  $recorded/$total recorded  •  $completeDays days fully published"
+        val completed = challenges.count { taskDone(it) }
+        headerSummary.text = "$completed / 1,460 tasks"
     }
 
     private fun renderImportRequired() {
-        addSpace(18)
+        addSectionTitle("Import challenge plan")
         card {
-            addView(label("Your 365-day challenge plan", 20, C_TEXT, true))
-            addSpace(8)
-            addView(label("Import the CSV file generated for Project 01 English. The app will load all four daily challenges and keep your checkmarks on this device.", 14, C_MUTED))
-            addSpace(14)
-            addView(actionButton("Import challenge CSV") { chooseCsv() })
-            addSpace(8)
-            addView(label("File: Project_01_English_365_Day_Video_Plan.csv", 12, C_MUTED))
+            addView(actionButton("Choose 365-day CSV") { chooseCsv() })
         }
-        addSpace(12)
-        content.addView(label("No account or internet connection is needed. Your checklist progress stays on your phone.", 13, C_MUTED))
     }
 
     private fun renderToday() {
         val items = challenges.filter { it.day == selectedDay }.sortedBy { pillars.indexOf(it.pillar) }
-        val first = items.firstOrNull()
-        val recorded = items.count { isChecked(videoKey(it, "recorded")) }
-        val published = items.count { isChecked(videoKey(it, "published")) }
-        val date = Calendar.getInstance().apply {
+        val completed = items.count { taskDone(it) }
+        val calendarDate = Calendar.getInstance().apply {
             set(2027, Calendar.JANUARY, 1, 12, 0, 0)
             add(Calendar.DAY_OF_YEAR, selectedDay - 1)
         }
-        val dateLabel = SimpleDateFormat("EEEE d MMMM", Locale.ENGLISH).format(date.time)
-        addSectionTitle(dateLabel)
+        val dateText = SimpleDateFormat("EEEE, d MMMM", Locale.ENGLISH).format(calendarDate.time)
+
+        addSectionTitle(dateText)
         card {
             val dayNav = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
-            dayNav.addView(actionButton("‹") { changeDay(-1) }, LinearLayout.LayoutParams(dp(48), dp(42)))
-            dayNav.addView(label("DAY " + selectedDay.toString().padStart(3, '0') + " / 365", 12, C_MUTED, true).apply {
+            dayNav.addView(actionButton("‹") { changeDay(-1) }, LinearLayout.LayoutParams(dp(50), dp(46)))
+            dayNav.addView(label("DAY " + selectedDay + " / 365", 15, C_MUTED, true).apply {
                 gravity = Gravity.CENTER
-            }, LinearLayout.LayoutParams(0, dp(42), 1f))
-            dayNav.addView(actionButton("›") { changeDay(1) }, LinearLayout.LayoutParams(dp(48), dp(42)))
+            }, LinearLayout.LayoutParams(0, dp(46), 1f))
+            dayNav.addView(actionButton("›") { changeDay(1) }, LinearLayout.LayoutParams(dp(50), dp(46)))
             addView(dayNav)
-            addSpace(9)
-            addView(label(published.toString() + " of 4 videos published", 21, C_TEXT, true))
-            addView(label(recorded.toString() + " of 4 videos recorded", 12, C_MUTED))
+            addSpace(8)
+            addView(label("$completed / 4 completed", 22, C_TEXT, true))
             val progress = ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal).apply {
                 max = 4
-                this.progress = published
+                this.progress = completed
                 progressTintList = ColorStateList.valueOf(C_ACCENT)
                 progressBackgroundTintList = ColorStateList.valueOf(C_LINE)
             }
-            addView(progress, LinearLayout.LayoutParams(-1, dp(7)).apply { topMargin = dp(10) })
+            addView(progress, LinearLayout.LayoutParams(-1, dp(8)).apply { topMargin = dp(9) })
         }
-        addSectionTitle("Today's four video challenges")
+        addSectionTitle("Daily tasks")
         if (items.size != 4) {
-            card {
-                addView(label("This day does not contain exactly four challenges. Re-import the original CSV.", 14, C_WARNING))
-            }
+            card { addView(label("Import the complete challenge plan.", 16, C_WARNING)) }
         }
-        items.forEach { challenge -> renderChallengeCard(challenge) }
+        items.forEach { renderChallengeCard(it) }
     }
 
     private fun renderChallengeCard(challenge: Challenge) {
+        val pillarIndex = pillars.indexOf(challenge.pillar).coerceAtLeast(0)
+        val pillarColor = listOf(C_ORANGE, C_BLUE, C_PURPLE, C_PINK)[pillarIndex]
+        val key = videoKey(challenge, "completed")
+        val done = taskDone(challenge)
         card {
-            addView(label(challenge.pillar.uppercase(), 11, C_ACCENT, true))
-            addSpace(4)
-            addView(label(challenge.title, 17, C_TEXT, true))
-            addView(label("${challenge.type}  •  ${challenge.durationSeconds}s  •  ${challenge.difficulty}", 11, C_MUTED))
-            addSpace(8)
-            addView(label("CHALLENGE", 11, C_MUTED, true))
-            addView(label(challenge.instructions, 13, C_TEXT))
-            if (challenge.material.isNotBlank()) {
-                addSpace(8)
-                addView(label("SPEAKING MATERIAL", 11, C_MUTED, true))
-                addView(label(challenge.material, 13, C_TEXT))
+            val line = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
             }
-            if (challenge.pillar == "Real-World Communication") {
-                addSpace(10)
-                if (challenge.aiScenario.isNotBlank()) {
-                    addView(label("AI CONVERSATION", 11, C_ACCENT, true))
-                    addView(label(challenge.aiScenario, 13, C_TEXT))
+            line.addView(View(this@MainActivity).apply {
+                background = rounded(pillarColor, 4)
+            }, LinearLayout.LayoutParams(dp(5), dp(64)))
+            val check = CheckBox(this@MainActivity).apply {
+                buttonTintList = ColorStateList.valueOf(if (done) C_GREEN else C_ACCENT)
+                isChecked = done
+                minWidth = dp(48)
+                minHeight = dp(60)
+                setPadding(dp(8), 0, dp(5), 0)
+                setOnCheckedChangeListener { _, checked ->
+                    prefs.edit()
+                        .putBoolean(key, checked)
+                        .putBoolean(videoKey(challenge, "recorded"), false)
+                        .putBoolean(videoKey(challenge, "published"), false)
+                        .putBoolean(videoKey(challenge, "conversation"), false)
+                        .apply()
+                    render()
                 }
-                if (challenge.aiPersona.isNotBlank()) addView(label("AI persona: ${challenge.aiPersona}", 12, C_MUTED))
-                if (challenge.myRole.isNotBlank()) addView(label("Your role: ${challenge.myRole}", 13, C_TEXT))
-                if (challenge.objective.isNotBlank()) addView(label("Objective: ${challenge.objective}", 13, C_TEXT))
-                if (challenge.opening.isNotBlank()) {
-                    addSpace(6)
-                    addView(label("SAY TO START", 11, C_MUTED, true))
-                    addView(label(challenge.opening, 14, C_TEXT))
-                    addView(actionButton("Copy opening statement") { copyText(challenge.opening) })
-                }
-                if (challenge.steering.isNotBlank()) {
-                    addSpace(6)
-                    addView(label("Conversation directions", 11, C_MUTED, true))
-                    addView(label(challenge.steering, 13, C_TEXT))
-                }
-                if (challenge.privateMinutes.isNotBlank()) addView(label("Private conversation: ${challenge.privateMinutes} minutes", 12, C_MUTED))
-                if (challenge.publishableSegment.isNotBlank()) addView(label("Video moment: ${challenge.publishableSegment}", 13, C_TEXT))
-                addSpace(8)
-                addView(actionButton("Open Nuance Labs") { openNuanceLabs() })
-                addCheckbox("AI conversation completed", videoKey(challenge, "conversation"))
             }
-            addSpace(8)
-            addCheckbox("Challenge completed", videoKey(challenge, "completed"))
-            addCheckbox("Video recorded", videoKey(challenge, "recorded"))
-            addCheckbox("Video published", videoKey(challenge, "published"))
+            line.addView(check, LinearLayout.LayoutParams(dp(54), dp(64)))
+            val labels = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), dp(5), dp(3), dp(5))
+            }
+            labels.addView(label(challenge.pillar, 12, pillarColor, true))
+            labels.addView(label(challenge.title, 18, if (done) C_MUTED else C_TEXT, true))
+            line.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(line, LinearLayout.LayoutParams(-1, -2))
         }
     }
 
@@ -442,20 +420,20 @@ class MainActivity : FragmentActivity() {
             row {
                 addView(actionButton("‹") { selectedMonth = (selectedMonth - 1).coerceAtLeast(0); render() },
                     LinearLayout.LayoutParams(dp(48), dp(42)))
-                addView(label(monthNames[monthIndex] + " 2027", 18, C_TEXT, true).apply { gravity = Gravity.CENTER },
-                    LinearLayout.LayoutParams(0, dp(42), 1f))
+                addView(label(monthNames[monthIndex] + " 2027", 22, C_TEXT, true).apply { gravity = Gravity.CENTER },
+                    LinearLayout.LayoutParams(0, dp(48), 1f))
                 addView(actionButton("›") { selectedMonth = (selectedMonth + 1).coerceAtMost(11); render() },
                     LinearLayout.LayoutParams(dp(48), dp(42)))
             }
             addSpace(9)
             val grid = GridLayout(this@MainActivity).apply { columnCount = 7; useDefaultMargins = false }
             listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").forEach { name ->
-                grid.addView(label(name, 10, C_MUTED, true).apply { gravity = Gravity.CENTER },
-                    GridLayout.LayoutParams().apply { width = 0; height = dp(30); columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f) })
+                grid.addView(label(name, 13, C_MUTED, true).apply { gravity = Gravity.CENTER },
+                    GridLayout.LayoutParams().apply { width = 0; height = dp(34); columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f) })
             }
             repeat(offset) {
                 grid.addView(View(this@MainActivity), GridLayout.LayoutParams().apply {
-                    width = 0; height = dp(54); columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                    width = 0; height = dp(64); columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
                 })
             }
             range.forEachIndexed { index, dayNumber ->
@@ -474,7 +452,7 @@ class MainActivity : FragmentActivity() {
                 val cell = TextView(this@MainActivity).apply {
                     text = if (markerText.isNotBlank()) dateNumber.toString() + "\n" + markerText else dateNumber.toString()
                     gravity = Gravity.CENTER
-                    textSize = 13f
+                    textSize = 17f
                     typeface = android.graphics.Typeface.DEFAULT_BOLD
                     setTextColor(if (dayNumber == selectedDay) Color.WHITE else C_TEXT)
                     background = rounded(if (dayNumber == selectedDay) C_ACCENT_DARK else when (status) {
@@ -490,15 +468,15 @@ class MainActivity : FragmentActivity() {
                     }
                 }
                 grid.addView(cell, GridLayout.LayoutParams().apply {
-                    width = 0; height = dp(54); columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
-                    setMargins(dp(2), dp(2), dp(2), dp(2))
+                    width = 0; height = dp(64); columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                    setMargins(dp(3), dp(3), dp(3), dp(3))
                 })
             }
             addView(grid, LinearLayout.LayoutParams(-1, -2))
             addSpace(8)
             addView(label("Complete    •    Partially checked    •    Not started", 11, C_MUTED))
         }
-        val months = GridLayout(this).apply { columnCount = 3; useDefaultMargins = false }
+        val months = GridLayout(this).apply { columnCount = 4; useDefaultMargins = false }
         monthNames.forEachIndexed { index, monthName ->
             val button = actionButton(monthName.take(3), index == monthIndex) { selectedMonth = index; render() }
             months.addView(button, GridLayout.LayoutParams().apply {
@@ -513,64 +491,55 @@ class MainActivity : FragmentActivity() {
     private fun dayProgress(day: Int): Int {
         val items = challenges.filter { it.day == day }
         if (items.isEmpty()) return 0
-        val published = items.count { isChecked(videoKey(it, "published")) }
-        val recorded = items.count { isChecked(videoKey(it, "recorded")) }
+        val completed = items.count { taskDone(it) }
         return when {
-            items.size == 4 && published == 4 -> 2
-            recorded > 0 || published > 0 -> 1
+            completed == 4 -> 2
+            completed > 0 -> 1
             else -> 0
         }
     }
 
     private fun renderProgress() {
-        val recorded = challenges.count { isChecked(videoKey(it, "recorded")) }
-        val published = challenges.count { isChecked(videoKey(it, "published")) }
-        val aiConversations = challenges.filter { it.pillar == "Real-World Communication" }
-            .count { isChecked(videoKey(it, "conversation")) }
-        val completeDays = (1..365).count { day ->
-            val dayItems = challenges.filter { it.day == day }
-            dayItems.size == 4 && dayItems.all { isChecked(videoKey(it, "published")) }
+        val completed = challenges.count { taskDone(it) }
+        val remaining = (1460 - completed).coerceAtLeast(0)
+        val completedDays = (1..365).count { day ->
+            val daily = challenges.filter { it.day == day }
+            daily.size == 4 && daily.all { taskDone(it) }
         }
-
-        addSectionTitle("Your progress")
+        addSectionTitle("Progress")
         card {
-            val grid = GridLayout(this@MainActivity).apply {
-                columnCount = 2
-                useDefaultMargins = false
-            }
+            val grid = GridLayout(this@MainActivity).apply { columnCount = 2; useDefaultMargins = false }
             val stats = listOf(
-                Triple(recorded.toString(), "videos recorded", C_TEXT),
-                Triple(published.toString(), "videos published", C_ACCENT),
-                Triple(aiConversations.toString(), "AI conversations", C_GREEN),
-                Triple(completeDays.toString(), "fully published days", 0xFFFFC56A.toInt())
+                Triple(completed.toString(), "Tasks completed", C_ACCENT),
+                Triple(completedDays.toString(), "Days completed", C_GREEN),
+                Triple(remaining.toString(), "Tasks remaining", C_TEXT),
+                Triple("${completed * 100 / 1460}%", "Year progress", C_ORANGE)
             )
-            stats.forEachIndexed { index, stat ->
+            stats.forEach { stat ->
                 val tile = LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.VERTICAL
-                    setPadding(dp(13), dp(12), dp(10), dp(12))
+                    setPadding(dp(14), dp(13), dp(10), dp(13))
                     background = rounded(C_CARD_ALT, 15)
-                    addView(label(stat.first, 24, stat.third, true))
-                    addView(label(stat.second, 11, C_MUTED))
+                    addView(label(stat.first, 26, stat.third, true))
+                    addView(label(stat.second, 14, C_MUTED, true))
                 }
                 grid.addView(tile, GridLayout.LayoutParams().apply {
-                    width = 0
-                    height = dp(82)
+                    width = 0; height = dp(92)
                     columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
                     setMargins(dp(3), dp(3), dp(3), dp(3))
                 })
             }
             addView(grid, LinearLayout.LayoutParams(-1, -2))
+            addProgressBar(completed, 1460)
         }
-
-        addSectionTitle("The four pillars")
-        pillars.forEach { pillar ->
-            val items = challenges.filter { it.pillar == pillar }
-            val done = items.count { isChecked(videoKey(it, "recorded")) }
-            val posted = items.count { isChecked(videoKey(it, "published")) }
+        addSectionTitle("Four pillars")
+        pillars.forEachIndexed { index, pillar ->
+            val group = challenges.filter { it.pillar == pillar }
+            val done = group.count { taskDone(it) }
             card {
-                addView(label(pillar, 15, C_TEXT, true))
-                addView(label("$posted / 365 published  •  $done recorded", 12, C_MUTED))
-                addProgressBar(posted, 365)
+                addView(label(pillar, 17, listOf(C_ORANGE, C_BLUE, C_PURPLE, C_PINK)[index], true))
+                addView(label("$done / 365 completed", 14, C_MUTED))
+                addProgressBar(done, 365)
             }
         }
     }
@@ -877,7 +846,7 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun addSectionTitle(text: String) {
-        content.addView(label(text, 18, C_TEXT, true).apply {
+        content.addView(label(text, 22, C_TEXT, true).apply {
             setPadding(dp(2), dp(16), dp(2), dp(8))
         })
     }
@@ -904,10 +873,11 @@ class MainActivity : FragmentActivity() {
     private fun addCheckbox(text: String, key: String) {
         val box = CheckBox(this).apply {
             this.text = text
-            textSize = 13f
+            textSize = 16f
             setTextColor(C_TEXT)
             buttonTintList = ColorStateList.valueOf(C_ACCENT)
             isChecked = isChecked(key)
+            minHeight = dp(54)
             setPadding(0, dp(2), 0, dp(2))
             setOnCheckedChangeListener { _, checked ->
                 prefs.edit().putBoolean(key, checked).apply()
@@ -938,7 +908,7 @@ class MainActivity : FragmentActivity() {
 
     private fun actionButton(text: String, selected: Boolean = false, action: () -> Unit): Button = Button(this).apply {
         this.text = text
-        textSize = 13f
+        textSize = 15f
         isAllCaps = false
         setTextColor(Color.WHITE)
         background = rounded(if (selected) C_ACCENT_DARK else C_CARD, 12)
@@ -964,6 +934,13 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun isChecked(key: String) = prefs.getBoolean(key, false)
+
+    private fun taskDone(challenge: Challenge): Boolean {
+        val completedKey = videoKey(challenge, "completed")
+        return prefs.getBoolean(completedKey, false) ||
+            prefs.getBoolean(videoKey(challenge, "recorded"), false) ||
+            prefs.getBoolean(videoKey(challenge, "published"), false)
+    }
 
     private fun copyText(text: String) {
         val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
