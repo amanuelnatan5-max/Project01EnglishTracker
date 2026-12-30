@@ -238,7 +238,7 @@ class MainActivity : Activity() {
             addView(label("DAY ${selectedDay.toString().padStart(3, '0')}  /  365", 12, C_MUTED, true))
             addView(label("$completed of 4 videos recorded", 22, C_TEXT, true))
             addView(label("$weekDay  •  ${first?.difficulty ?: ""}", 13, C_MUTED))
-            val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            val progress = ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal).apply {
                 max = 4
                 this.progress = completed
                 progressTintList = ColorStateList.valueOf(C_GREEN)
@@ -278,9 +278,6 @@ class MainActivity : Activity() {
                     "Intensive" -> "Intensive routine • approximately 100 minutes"
                     else -> "Standard routine • approximately 60 minutes"
                 }, 12, C_MUTED
-            ))
-        }
-
             ))
         }
 
