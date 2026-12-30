@@ -939,7 +939,9 @@ class MainActivity : FragmentActivity() {
         val completedKey = videoKey(challenge, "completed")
         return prefs.getBoolean(completedKey, false) ||
             prefs.getBoolean(videoKey(challenge, "recorded"), false) ||
-            prefs.getBoolean(videoKey(challenge, "published"), false)
+            prefs.getBoolean(videoKey(challenge, "published"), false) ||
+            (challenge.pillar == "Real-World Communication" &&
+                prefs.getBoolean(videoKey(challenge, "conversation"), false))
     }
 
     private fun copyText(text: String) {
@@ -978,5 +980,9 @@ class MainActivity : FragmentActivity() {
         private const val C_CARD_ALT = 0xFF202B40.toInt()
         private const val C_DONE = 0xFF183D38.toInt()
         private const val C_PARTIAL = 0xFF403A29.toInt()
+        private const val C_ORANGE = 0xFFFFAA52.toInt()
+        private const val C_BLUE = 0xFF42B9E8.toInt()
+        private const val C_PURPLE = 0xFFAE91FF.toInt()
+        private const val C_PINK = 0xFFF080A0.toInt()
     }
 }
