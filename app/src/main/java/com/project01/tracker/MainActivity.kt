@@ -225,36 +225,33 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(C_BG)
         }
-
         val header = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(18), dp(18), dp(12))
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18), dp(15), dp(18), dp(12))
         }
-        header.addView(label("PROJECT 01 ENGLISH", 12, C_MUTED, true))
-        header.addView(label("Tracker", 27, C_TEXT, true))
-        headerSummary = label("Import your 365-day plan to begin.", 13, C_MUTED)
+        val mark = TextView(this).apply {
+            text = "1"
+            textSize = 23f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xFFF0A54B.toInt(), 0xFF42B9E8.toInt(), 0xFFAE91FF.toInt(), 0xFFF080A0.toInt())).apply {
+                shape = GradientDrawable.OVAL
+            }
+        }
+        header.addView(mark, LinearLayout.LayoutParams(dp(42), dp(42)))
+        val titleBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(11), 0, 0, 0)
+        }
+        titleBox.addView(label("P1 SPEAKING TRACKER", 10, C_MUTED, true))
+        titleBox.addView(label("Project 01 English", 18, C_TEXT, true))
+        header.addView(titleBox, LinearLayout.LayoutParams(0, -2, 1f))
+        headerSummary = label("365 days • Four pillars", 10, C_MUTED)
         header.addView(headerSummary)
         root.addView(header)
-
-        val nav = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(8), dp(4), dp(8), dp(8))
-        }
-        navButtons = mutableMapOf()
-        listOf("Today", "Days", "Progress", "Backup").forEach { name ->
-            val button = smallButton(name)
-            button.layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
-                marginStart = dp(3)
-                marginEnd = dp(3)
-            }
-            button.setOnClickListener {
-                page = name
-                render()
-            }
-            navButtons[name] = button
-            nav.addView(button)
-        }
-        root.addView(nav)
 
         val scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -262,18 +259,46 @@ class MainActivity : Activity() {
         }
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(4), dp(16), dp(28))
+            setPadding(dp(16), dp(4), dp(16), dp(18))
         }
         scroll.addView(content)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val bottom = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(4), dp(6), dp(4), dp(7))
+            background = rounded(C_NAV, 0)
+        }
+        navButtons = mutableMapOf()
+        val navItems = listOf("Today" to "✓", "Calendar" to "▦", "Progress" to "▥", "Tests" to "◎", "More" to "•••")
+        navItems.forEach { (name, glyph) ->
+            val button = Button(this).apply {
+                text = glyph + "\n" + name
+                textSize = 10f
+                isAllCaps = false
+                setTextColor(if (page == name) C_ACCENT else C_MUTED)
+                background = if (page == name) rounded(C_NAV_ACTIVE, 15) else rounded(C_NAV, 15)
+                minHeight = dp(52)
+                minimumHeight = dp(52)
+                setPadding(dp(1), 0, dp(1), 0)
+                setOnClickListener { page = name; render() }
+            }
+            navButtons[name] = button
+            bottom.addView(button, LinearLayout.LayoutParams(0, dp(56), 1f).apply {
+                marginStart = dp(2)
+                marginEnd = dp(2)
+            })
+        }
+        root.addView(bottom)
         setContentView(root)
     }
 
     private fun render() {
         content.removeAllViews()
         navButtons.forEach { (name, button) ->
-            button.background = rounded(if (page == name) C_ACCENT_DARK else C_CARD, 12)
-            button.setTextColor(if (page == name) Color.WHITE else C_MUTED)
+            button.background = if (page == name) rounded(C_NAV_ACTIVE, 15) else rounded(C_NAV, 15)
+            button.setTextColor(if (page == name) C_ACCENT else C_MUTED)
         }
         refreshHeader()
         if (challenges.isEmpty()) {
@@ -423,38 +448,75 @@ class MainActivity : Activity() {
     }
 
     private fun renderDays() {
+        if (challenges.isEmpty()) { renderImportRequired(); return }
+        val monthNames = listOf("January", "February", "March", "April", "May", "June",
+            "July", "August", "September", "October", "November", "December")
+        val monthIndex = selectedMonth.coerceIn(0, 11)
+        val range = monthRanges[monthIndex]
+        val firstWeekday = Calendar.getInstance().apply {
+            set(2027, monthIndex, 1, 12, 0, 0)
+        }.get(Calendar.DAY_OF_WEEK)
+        val offset = (firstWeekday + 5) % 7
+        addSectionTitle("Calendar")
         card {
-            addView(label("365-day calendar", 20, C_TEXT, true))
-            addView(label("Choose a day to open its individual checklist.", 13, C_MUTED))
-            addSpace(8)
             row {
-                addView(actionButton("‹ Month") { selectedMonth = (selectedMonth - 1).coerceAtLeast(0); render() }, LinearLayout.LayoutParams(0, dp(42), 1f))
-                addView(label("MONTH ${selectedMonth + 1}", 13, C_TEXT, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, dp(42), 1f))
-                addView(actionButton("Month ›") { selectedMonth = (selectedMonth + 1).coerceAtMost(11); render() }, LinearLayout.LayoutParams(0, dp(42), 1f))
+                addView(actionButton("‹") { selectedMonth = (selectedMonth - 1).coerceAtLeast(0); render() },
+                    LinearLayout.LayoutParams(dp(48), dp(42)))
+                addView(label(monthNames[monthIndex] + " 2027", 18, C_TEXT, true).apply { gravity = Gravity.CENTER },
+                    LinearLayout.LayoutParams(0, dp(42), 1f))
+                addView(actionButton("›") { selectedMonth = (selectedMonth + 1).coerceAtMost(11); render() },
+                    LinearLayout.LayoutParams(dp(48), dp(42)))
             }
-        }
-        val range = monthRanges[selectedMonth]
-        range.forEach { day ->
-            val dayChallenges = challenges.filter { it.day == day }
-            val recorded = dayChallenges.count { isChecked(videoKey(it, "recorded")) }
-            val published = dayChallenges.count { isChecked(videoKey(it, "published")) }
-            val button = Button(this).apply {
-                text = "Day ${day.toString().padStart(3, '0')}     $recorded/4 recorded   •   $published/4 published"
-                textSize = 13f
-                setTextColor(if (day == selectedDay) Color.WHITE else C_TEXT)
-                isAllCaps = false
-                background = rounded(if (day == selectedDay) C_ACCENT_DARK else C_CARD, 12)
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(14), 0, dp(14), 0)
-                setOnClickListener {
-                    selectedDay = day
-                    prefs.edit().putInt("selected_day", selectedDay).apply()
-                    page = "Today"
-                    render()
+            addSpace(9)
+            val grid = GridLayout(this@MainActivity).apply { columnCount = 7; useDefaultMargins = false }
+            listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").forEach { name ->
+                grid.addView(label(name, 10, C_MUTED, true).apply { gravity = Gravity.CENTER },
+                    GridLayout.LayoutParams().apply { width = 0; height = dp(30); columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f) })
+            }
+            repeat(offset) {
+                grid.addView(View(this@MainActivity), GridLayout.LayoutParams().apply {
+                    width = 0; height = dp(54); columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                })
+            }
+            range.forEachIndexed { index, dayNumber ->
+                val dateNumber = index + 1
+                val status = dayProgress(dayNumber)
+                val cell = TextView(this@MainActivity).apply {
+                    text = if (status == 2) dateNumber.toString() + "\n✓" else if (status == 1) dateNumber.toString() + "\n•" else dateNumber.toString()
+                    gravity = Gravity.CENTER
+                    textSize = 13f
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    setTextColor(if (dayNumber == selectedDay) Color.WHITE else C_TEXT)
+                    background = rounded(if (dayNumber == selectedDay) C_ACCENT_DARK else when (status) {
+                        2 -> C_DONE
+                        1 -> C_PARTIAL
+                        else -> C_CARD_ALT
+                    }, 11)
+                    setOnClickListener {
+                        selectedDay = dayNumber
+                        page = "Today"
+                        prefs.edit().putInt("selected_day", selectedDay).apply()
+                        render()
+                    }
                 }
+                grid.addView(cell, GridLayout.LayoutParams().apply {
+                    width = 0; height = dp(54); columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                    setMargins(dp(2), dp(2), dp(2), dp(2))
+                })
             }
-            content.addView(button, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(6) })
+            addView(grid, LinearLayout.LayoutParams(-1, -2))
+            addSpace(8)
+            addView(label("Complete    •    Partially checked    •    Not started", 11, C_MUTED))
         }
+        val months = GridLayout(this).apply { columnCount = 3; useDefaultMargins = false }
+        monthNames.forEachIndexed { index, monthName ->
+            val button = actionButton(monthName.take(3), index == monthIndex) { selectedMonth = index; render() }
+            months.addView(button, GridLayout.LayoutParams().apply {
+                width = 0; height = dp(43); columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                setMargins(dp(3), dp(3), dp(3), dp(3))
+            })
+        }
+        content.addView(months, LinearLayout.LayoutParams(-1, -2))
     }
 
     private fun renderProgress() {
@@ -488,6 +550,54 @@ class MainActivity : Activity() {
                 addView(label(pillar, 16, C_TEXT, true))
                 addView(label("Recorded: $done / 365    Published: $posted / 365", 13, C_MUTED))
                 addProgressBar(done, 365)
+            }
+        }
+    }
+
+    private fun renderTests() {
+        addSectionTitle("Private speaking tests")
+        card {
+            addView(label("Weekly and monthly assessments stay private. They are not extra public videos.", 12, C_MUTED))
+            row {
+                addView(actionButton("Weekly", testsMode == "Weekly") { testsMode = "Weekly"; render() },
+                    LinearLayout.LayoutParams(0, dp(42), 1f))
+                addView(actionButton("Monthly", testsMode == "Monthly") { testsMode = "Monthly"; render() },
+                    LinearLayout.LayoutParams(0, dp(42), 1f))
+            }
+        }
+        if (testsMode == "Weekly") {
+            card {
+                row {
+                    addView(actionButton("‹") { selectedWeek = (selectedWeek - 1).coerceAtLeast(1); render() },
+                        LinearLayout.LayoutParams(dp(48), dp(42)))
+                    addView(label("Week " + selectedWeek + " of 52", 16, C_TEXT, true).apply { gravity = Gravity.CENTER },
+                        LinearLayout.LayoutParams(0, dp(42), 1f))
+                    addView(actionButton("›") { selectedWeek = (selectedWeek + 1).coerceAtMost(52); render() },
+                        LinearLayout.LayoutParams(dp(48), dp(42)))
+                }
+                addSpace(8)
+                weeklyPrompts.forEachIndexed { index, prompt ->
+                    addCheckbox(prompt, "weekly_" + (selectedWeek * 7) + "_" + index)
+                }
+                addSpace(8)
+                addCheckbox("Weekly assessment completed", "weekly_" + (selectedWeek * 7) + "_complete")
+            }
+        } else {
+            card {
+                row {
+                    addView(actionButton("‹") { selectedMonth = (selectedMonth - 1).coerceAtLeast(0); render() },
+                        LinearLayout.LayoutParams(dp(48), dp(42)))
+                    addView(label("Month " + (selectedMonth + 1) + " of 12", 16, C_TEXT, true).apply { gravity = Gravity.CENTER },
+                        LinearLayout.LayoutParams(0, dp(42), 1f))
+                    addView(actionButton("›") { selectedMonth = (selectedMonth + 1).coerceAtMost(11); render() },
+                        LinearLayout.LayoutParams(dp(48), dp(42)))
+                }
+                addSpace(8)
+                monthlyTests.forEachIndexed { index, test ->
+                    addCheckbox(test, "monthly_" + (selectedMonth + 1) + "_" + index)
+                }
+                addSpace(8)
+                addCheckbox("Monthly assessment completed", "monthly_" + (selectedMonth + 1) + "_complete")
             }
         }
     }
