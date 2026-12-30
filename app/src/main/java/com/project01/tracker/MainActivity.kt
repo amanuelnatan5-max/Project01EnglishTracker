@@ -1,6 +1,7 @@
 package com.project01.tracker
 
 import android.app.Activity
+import android.app.KeyguardManager
 import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -11,6 +12,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.provider.Settings
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -18,6 +20,7 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.GridLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.RadioButton
@@ -25,9 +28,15 @@ import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 
 private data class Challenge(
     val day: Int,
@@ -57,34 +66,6 @@ class MainActivity : Activity() {
         "Vocabulary & Grammar",
         "Pronunciation & Accent"
     )
-    private val routineTasks = mapOf(
-        "Minimum" to listOf(
-            "Fluency: 2-minute monologue × 3",
-            "Communication: conversation or storytelling practice",
-            "Chunks: retrieve 5 useful chunks and use them in sentences",
-            "Pronunciation: shadow a short clip",
-            "Review: identify 1 fluency, 1 pronunciation and 1 grammar issue"
-        ),
-        "Standard" to listOf(
-            "Repeated monologue or 4-3-2",
-            "Conversation or storytelling",
-            "Retrieve and use useful chunks",
-            "Grammar-to-speaking",
-            "Shadowing",
-            "Focused pronunciation practice",
-            "Rapid-response questions",
-            "Feedback and correction"
-        ),
-        "Intensive" to listOf(
-            "Fluency drills",
-            "Real conversation",
-            "Storytelling or explanation",
-            "Vocabulary and chunk retrieval",
-            "Pronunciation practice",
-            "Feedback and correction",
-            "Repeat corrected speech"
-        )
-    )
     private val monthRanges = listOf(
         1..31, 32..59, 60..90, 91..120, 121..151, 152..181,
         182..212, 213..243, 244..273, 274..304, 305..334, 335..365
@@ -109,7 +90,12 @@ class MainActivity : Activity() {
     private var challenges: List<Challenge> = emptyList()
     private var selectedDay = 1
     private var selectedMonth = 0
+    private var selectedWeek = 1
+    private var testsMode = "Weekly"
     private var page = "Today"
+    private var isUnlocked = false
+    private var lockOnNextStart = false
+    private var authPromptShowing = false
 
     private lateinit var root: LinearLayout
     private lateinit var content: LinearLayout
@@ -119,12 +105,119 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.rgb(16, 20, 27)
-        window.navigationBarColor = Color.rgb(16, 20, 27)
+        window.statusBarColor = C_BG
+        window.navigationBarColor = C_NAV
         selectedDay = prefs.getInt("selected_day", 1).coerceIn(1, 365)
         loadSavedPlan()
-        buildShell()
-        render()
+        showAppLock()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (lockOnNextStart) {
+            lockOnNextStart = false
+            showAppLock()
+        }
+    }
+
+    override fun onStop() {
+        if (isUnlocked && !isChangingConfigurations) {
+            isUnlocked = false
+            lockOnNextStart = true
+        }
+        super.onStop()
+    }
+
+    private fun showAppLock() {
+        isUnlocked = false
+        authPromptShowing = false
+        val keyguard = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
+        val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
+            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        if (!keyguard.isDeviceSecure ||
+            BiometricManager.from(this).canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
+            showLockSetupMessage()
+            return
+        }
+        val lockScreen = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(28), dp(28), dp(28), dp(28))
+            setBackgroundColor(C_BG)
+        }
+        lockScreen.addView(label("P1", 34, C_ACCENT, true).apply { gravity = Gravity.CENTER })
+        lockScreen.addView(label("Project 01 English", 22, C_TEXT, true).apply { gravity = Gravity.CENTER })
+        lockScreen.addView(label("Authenticate to open your tracker.", 13, C_MUTED).apply { gravity = Gravity.CENTER })
+        setContentView(lockScreen)
+        lockScreen.postDelayed({ launchSystemAuthentication() }, 350)
+    }
+
+    private fun launchSystemAuthentication() {
+        if (authPromptShowing || isUnlocked) return
+        val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
+            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        if (BiometricManager.from(this).canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
+            showLockSetupMessage()
+            return
+        }
+        authPromptShowing = true
+        val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    authPromptShowing = false
+                    isUnlocked = true
+                    buildShell()
+                    render()
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    authPromptShowing = false
+                    if (!isUnlocked) showLockRetry(errString.toString())
+                }
+            })
+        val info = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Unlock Project 01 English")
+            .setSubtitle("Fingerprint first; use your phone's screen-lock pattern as fallback.")
+            .setAllowedAuthenticators(authenticators)
+            .build()
+        try { prompt.authenticate(info) }
+        catch (_: Exception) {
+            authPromptShowing = false
+            showLockRetry("Authentication could not start. Check your phone's lock settings.")
+        }
+    }
+
+    private fun showLockSetupMessage() {
+        val screen = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(28), dp(28), dp(28), dp(28))
+            setBackgroundColor(C_BG)
+        }
+        screen.addView(label("Set up your phone lock", 22, C_TEXT, true).apply { gravity = Gravity.CENTER })
+        screen.addView(label("Enable a screen lock on your phone. Choose Pattern as the fallback; fingerprint will be requested first when enrolled.", 13, C_MUTED).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(12), 0, dp(18))
+        })
+        screen.addView(actionButton("Open phone security settings") {
+            try { startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
+            catch (_: Exception) { Toast.makeText(this, "Open Settings → Lock screen → Screen lock type.", Toast.LENGTH_LONG).show() }
+        })
+        screen.addView(actionButton("I set a lock — try again") { showAppLock() })
+        setContentView(screen)
+    }
+
+    private fun showLockRetry(message: String) {
+        val screen = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(28), dp(28), dp(28), dp(28))
+            setBackgroundColor(C_BG)
+        }
+        screen.addView(label("Tracker locked", 22, C_TEXT, true).apply { gravity = Gravity.CENTER })
+        screen.addView(label(message, 13, C_MUTED).apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(18)) })
+        screen.addView(actionButton("Try again") { showAppLock() })
+        setContentView(screen)
     }
 
     private fun buildShell() {
@@ -189,9 +282,10 @@ class MainActivity : Activity() {
         }
         when (page) {
             "Today" -> renderToday()
-            "Days" -> renderDays()
+            "Calendar" -> renderDays()
             "Progress" -> renderProgress()
-            "Backup" -> renderBackup()
+            "Tests" -> renderTests()
+            "More" -> renderBackup()
         }
     }
 
@@ -247,40 +341,6 @@ class MainActivity : Activity() {
             addView(progress, LinearLayout.LayoutParams(-1, dp(7)).apply { topMargin = dp(12) })
         }
 
-        addSectionTitle("Daily practice routine")
-        val routine = prefs.getString(dayKey("routine"), "Standard") ?: "Standard"
-        card {
-            addView(label("Choose one routine for today", 14, C_TEXT, true))
-            addSpace(8)
-            val group = RadioGroup(this@MainActivity).apply { orientation = RadioGroup.HORIZONTAL }
-            listOf("Minimum", "Standard", "Intensive").forEach { option ->
-                val rb = RadioButton(this@MainActivity).apply {
-                    text = option
-                    textSize = 12f
-                    setTextColor(C_TEXT)
-                    buttonTintList = ColorStateList.valueOf(C_ACCENT)
-                    isChecked = option == routine
-                    setOnClickListener {
-                        prefs.edit().putString(dayKey("routine"), option).apply()
-                        render()
-                    }
-                }
-                group.addView(rb, RadioGroup.LayoutParams(0, -2, 1f))
-            }
-            addView(group)
-            addSpace(8)
-            routineTasks[routine].orEmpty().forEachIndexed { index, task ->
-                addCheckbox(task, dayKey("routine_${routine}_$index"))
-            }
-            addView(label(
-                when (routine) {
-                    "Minimum" -> "Minimum routine • approximately 20 minutes"
-                    "Intensive" -> "Intensive routine • approximately 100 minutes"
-                    else -> "Standard routine • approximately 60 minutes"
-                }, 12, C_MUTED
-            ))
-        }
-
         addSectionTitle("Today's four video challenges")
         if (items.size != 4) {
             card {
@@ -289,8 +349,6 @@ class MainActivity : Activity() {
         }
         items.forEach { challenge -> renderChallengeCard(challenge) }
 
-        if (weekDay.equals("Sunday", ignoreCase = true)) renderWeeklyReview()
-        if (selectedDay in monthEnds) renderMonthlyReview()
     }
 
     private fun renderChallengeCard(challenge: Challenge) {
@@ -331,6 +389,7 @@ class MainActivity : Activity() {
                 if (challenge.publishableSegment.isNotBlank()) addView(label("Video moment: ${challenge.publishableSegment}", 13, C_TEXT))
                 addSpace(8)
                 addView(actionButton("Open Nuance Labs") { openNuanceLabs() })
+                addCheckbox("AI conversation completed", videoKey(challenge, "conversation"))
             }
             addSpace(8)
             addCheckbox("Challenge recorded", videoKey(challenge, "recorded"))
@@ -430,17 +489,6 @@ class MainActivity : Activity() {
                 addView(label("Recorded: $done / 365    Published: $posted / 365", 13, C_MUTED))
                 addProgressBar(done, 365)
             }
-        }
-        addSectionTitle("Practice routine")
-        val routineDone = (1..365).count { day ->
-            val r = prefs.getString("d_${day}_routine", "Standard") ?: "Standard"
-            val tasks = routineTasks[r].orEmpty()
-            tasks.isNotEmpty() && tasks.indices.all { isChecked("d_${day}_routine_${r}_$it") }
-        }
-        card {
-            addView(label("Days with selected routine completed", 14, C_MUTED))
-            addView(label("$routineDone / 365", 24, C_TEXT, true))
-            addProgressBar(routineDone, 365)
         }
     }
 
