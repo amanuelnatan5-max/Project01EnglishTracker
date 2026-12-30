@@ -141,7 +141,7 @@ class MainActivity : FragmentActivity() {
             setBackgroundColor(C_BG)
         }
         lockScreen.addView(label("P1", 34, C_ACCENT, true).apply { gravity = Gravity.CENTER })
-        lockScreen.addView(label("Project 01 English", 22, C_TEXT, true).apply { gravity = Gravity.CENTER })
+        lockScreen.addView(label("Speaking Tracker", 22, C_TEXT, true).apply { gravity = Gravity.CENTER })
         lockScreen.addView(label("Authenticate to open your tracker.", 13, C_MUTED).apply { gravity = Gravity.CENTER })
         setContentView(lockScreen)
         lockScreen.postDelayed({ launchSystemAuthentication() }, 350)
@@ -171,7 +171,7 @@ class MainActivity : FragmentActivity() {
                 }
             })
         val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Unlock Project 01 English")
+            .setTitle("Unlock Speaking Tracker")
             .setSubtitle("Fingerprint first; use your phone's screen-lock pattern as fallback.")
             .setAllowedAuthenticators(authenticators)
             .build()
@@ -226,8 +226,8 @@ class MainActivity : FragmentActivity() {
             setPadding(dp(18), dp(15), dp(18), dp(12))
         }
         val mark = TextView(this).apply {
-            text = "1"
-            textSize = 23f
+            text = "ST"
+            textSize = 16f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
@@ -627,7 +627,7 @@ class MainActivity : FragmentActivity() {
         }
         card {
             addView(label("About this tracker", 17, C_TEXT, true))
-            addView(label("Project 01 English • 365 days • Four daily video pillars • Local storage only", 13, C_MUTED))
+            addView(label("365-day challenge • Four speaking pillars • Local storage only", 13, C_MUTED))
             addView(label("The challenge plan is imported separately from the progress backup.", 12, C_MUTED))
         }
     }
@@ -966,20 +966,20 @@ class MainActivity : FragmentActivity() {
         private const val REQUEST_RESTORE = 1003
         private const val PLAN_FILE = "challenge-plan.csv"
 
-        private const val C_BG = 0xFF10141B.toInt()
-        private const val C_CARD = 0xFF1B2330.toInt()
-        private const val C_LINE = 0xFF344154.toInt()
-        private const val C_TEXT = 0xFFF0F3F8.toInt()
-        private const val C_MUTED = 0xFFA4AFBF.toInt()
-        private const val C_ACCENT = 0xFF83ADFF.toInt()
-        private const val C_ACCENT_DARK = 0xFF31558C.toInt()
-        private const val C_GREEN = 0xFF55C99A.toInt()
+        private const val C_BG = 0xFF0C1425.toInt()
+        private const val C_CARD = 0xFF18243A.toInt()
+        private const val C_LINE = 0xFF34435F.toInt()
+        private const val C_TEXT = 0xFFF1F4FB.toInt()
+        private const val C_MUTED = 0xFF9AA8C0.toInt()
+        private const val C_ACCENT = 0xFF8998FF.toInt()
+        private const val C_ACCENT_DARK = 0xFF5368D9.toInt()
+        private const val C_GREEN = 0xFF38D6A0.toInt()
         private const val C_WARNING = 0xFFFFC56A.toInt()
-        private const val C_NAV = 0xFF141D30.toInt()
-        private const val C_NAV_ACTIVE = 0xFF26365D.toInt()
-        private const val C_CARD_ALT = 0xFF202B40.toInt()
-        private const val C_DONE = 0xFF183D38.toInt()
-        private const val C_PARTIAL = 0xFF403A29.toInt()
+        private const val C_NAV = 0xFF121E34.toInt()
+        private const val C_NAV_ACTIVE = 0xFF26365C.toInt()
+        private const val C_CARD_ALT = 0xFF222E49.toInt()
+        private const val C_DONE = 0xFF17483E.toInt()
+        private const val C_PARTIAL = 0xFF34436C.toInt()
         private const val C_ORANGE = 0xFFFFAA52.toInt()
         private const val C_BLUE = 0xFF42B9E8.toInt()
         private const val C_PURPLE = 0xFFAE91FF.toInt()
